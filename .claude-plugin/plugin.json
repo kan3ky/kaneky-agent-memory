@@ -1,0 +1,10 @@
+{
+  "$schema": "https://code.claude.com/schemas/plugin.json",
+  "name": "kaneky-agent-memory",
+  "version": "0.1.0",
+  "description": "Claude Code skill for agent long-term memory — every failure in that subsystem returns a plausible value instead of an error.",
+  "author": {
+    "name": "kan3ky",
+    "url": "https://github.com/kan3ky"
+  }
+}
