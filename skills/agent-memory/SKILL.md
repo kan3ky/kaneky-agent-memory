@@ -184,6 +184,74 @@ redaction failure aborts rather than proceeds.
 - **Never store secrets.** The reflection prompt should say so explicitly, and
   the store should not be the place you find out it was ignored.
 
+## 6. Before improving retrieval, read the corpus you are improving it for
+
+Retrieval changes get designed from a story about the data — "the evidence for
+a question is usually in one conversation, so rank conversations first and
+gather turns inside the winner." The story is checkable, it is cheap to check,
+and checking it after implementing is how a week goes into a policy that could
+not have worked.
+
+**Count the structure the policy assumes, first.** For a grouping or
+re-ranking change, that is three counts over the labelled data:
+
+- How many questions need *more than one* piece of evidence? Only those can
+  distinguish "found something" from "found everything" — if most need one, the
+  metric you want to move barely moves at all.
+- Of those, how many have all their evidence inside one group? This is the
+  premise. Measured on a public long-context memory benchmark, it was **13 out
+  of 296**. Evidence was spread across conversations, so concentrating the
+  budget on the best conversation spent it in the wrong place — and the
+  aggressive form of the policy took the metric it was built to raise from
+  0.292 to 0.000.
+- Are the groups non-trivial? If nearly every group holds one item, group-first
+  ranking *is* flat ranking and a comparison between them proves nothing,
+  whichever way it comes out.
+
+**Run both policies in one pass, over one indexed corpus and one set of
+vectors.** A before/after assembled from two runs is confounded by everything
+that differed between them — a re-embedding, a different subset, a different
+candidate pool size. Force the shared parameters to be equal explicitly;
+otherwise a comparison of policies is quietly a comparison of how many
+candidates each fetched.
+
+**Read all the cutoffs, not the headline one.** A policy that changes only the
+*order* of a fixed candidate pool cannot change recall at the pool's size — if
+recall@50 is identical across variants and recall@5 moved, the change is
+reordering, which is what it should be. If recall@50 moved too, something
+altered the pool and the experiment is not measuring what it claims.
+
+**State what the benchmark could not exercise.** A corpus written in one pass
+gives every row equal importance, no pins, and identical timestamps, so any
+importance/pinning/recency terms in the ranker are constant and the score
+measures the vector path alone. That is worth saying next to the number, or
+the number will be read as covering the whole ranker.
+
+### The cache that makes the iteration affordable, and how it lies
+
+Re-embedding an unchanged corpus is the entire cost of these experiments, and
+the cost is what stops them being run. A content-addressed cache on disk fixes
+that, with two rules that are not optional:
+
+- **The key is the vectoriser's identity plus the exact text** — provider,
+  model, and output width, each length-prefixed so adjacent fields cannot be
+  concatenated into a colliding key. A cache that hands back a vector some
+  other model produced does not raise: recall drops, and the drop is
+  indistinguishable from a ranking regression. Write the identity into the
+  entry as well as the key, and refuse an entry that disagrees, so the
+  guarantee does not rest on the hash alone.
+- **Report hits, misses and provider calls with the result.** A fully cached
+  run costs nothing and exercises no provider; that is fine for measuring a
+  ranker and must never be mistaken for a fresh measurement. Say which it was
+  in the report itself, not in a log line nobody keeps.
+
+Store one entry per file, write to a temp name and rename, and treat a missing
+or unreadable file as a miss — then the cache is safe to delete at any moment,
+which is the property that makes people willing to trust it. Two workers
+racing to publish the same content will collide on the rename; that is a
+no-op, not an error, and counting it as one puts a permanent "cache failing"
+line in every report.
+
 ## Reporting
 
 For each finding: what gets written or missed, whether the failure is visible
